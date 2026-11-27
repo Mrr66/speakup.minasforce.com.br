@@ -193,4 +193,15 @@ jobs:
             SSH=(sshpass -e ssh)
           fi
           "${SSH[@]}" -p "$SERVER_PORT" "$SERVER_USER@$SERVER_HOST" \
-            "curl --fail --silent --show-error --retry 5 --retry-delay 2 http://127.0.0.1:${API_PORT}/api/health"
+            "API_PORT='$API_PORT' bash -s" <<'REMOTE'
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent --show-error "http://127.0.0.1:${API_PORT}/api/health"; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "A API não respondeu após 60 segundos." >&2
+          pm2 status >&2
+          pm2 logs speakup-api --lines 50 --nostream >&2
+          exit 1
+          REMOTE
