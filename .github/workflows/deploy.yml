@@ -1,0 +1,172 @@
+name: Deploy SpeakUp
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: speakup-production
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build e validação
+    runs-on: ubuntu-latest
+    env:
+      VITE_TTS_WS_URL: ${{ vars.VITE_TTS_WS_URL }}
+      VITE_API_URL: ${{ vars.VITE_API_URL }}
+    steps:
+      - name: Baixar código
+        uses: actions/checkout@v4
+
+      - name: Preparar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Compilar aplicação
+        run: npm run build
+
+      - name: Validar backend
+        run: |
+          node --check server/index.js
+          node --check server/services/notifiqueMe.js
+          node --check server/services/inactivityReminder.js
+
+      - name: Montar pacote de implantação
+        run: tar -czf "deploy-${GITHUB_SHA}.tar.gz" dist server package.json package-lock.json ecosystem.config.cjs
+
+      - name: Guardar pacote
+        uses: actions/upload-artifact@v4
+        with:
+          name: speakup-${{ github.sha }}
+          path: deploy-${{ github.sha }}.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
+  deploy:
+    name: Publicar em produção
+    needs: build
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      SERVER_HOST: ${{ vars.SERVER_HOST }}
+      SERVER_PORT: ${{ vars.SERVER_PORT }}
+      SERVER_USER: ${{ vars.SERVER_USER }}
+      DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+      SSH_PASSWORD: ${{ secrets.SSH_PASSWORD }}
+      MONGODB_URI: ${{ secrets.MONGODB_URI }}
+      NOTIFIQUE_CLIENT_ID: ${{ secrets.NOTIFIQUE_CLIENT_ID }}
+      NOTIFIQUE_SECRET_KEY: ${{ secrets.NOTIFIQUE_SECRET_KEY }}
+      OTP_HASH_SECRET: ${{ secrets.OTP_HASH_SECRET }}
+      API_PORT: ${{ vars.API_PORT }}
+      CLIENT_ORIGIN: ${{ vars.CLIENT_ORIGIN }}
+      PLATFORM_URL: ${{ vars.PLATFORM_URL }}
+      INACTIVITY_REMINDERS_ENABLED: ${{ vars.INACTIVITY_REMINDERS_ENABLED }}
+      INACTIVITY_REMINDER_INTERVAL_MINUTES: ${{ vars.INACTIVITY_REMINDER_INTERVAL_MINUTES }}
+      INACTIVITY_REMINDER_BATCH_SIZE: ${{ vars.INACTIVITY_REMINDER_BATCH_SIZE }}
+    steps:
+      - name: Verificar configuração do deploy
+        id: config
+        shell: bash
+        run: |
+          if [[ -z "$SSH_PASSWORD" ]]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "Secret SSH_PASSWORD ainda não configurado; o build foi validado e o deploy será ignorado."
+            exit 0
+          fi
+          required=(SERVER_HOST SERVER_PORT SERVER_USER DEPLOY_PATH MONGODB_URI NOTIFIQUE_CLIENT_ID NOTIFIQUE_SECRET_KEY OTP_HASH_SECRET API_PORT CLIENT_ORIGIN PLATFORM_URL)
+          for name in "${required[@]}"; do
+            if [[ -z "${!name}" ]]; then
+              echo "Variável obrigatória ausente: $name" >&2
+              exit 1
+            fi
+          done
+          echo "configured=true" >> "$GITHUB_OUTPUT"
+
+      - name: Baixar pacote
+        if: steps.config.outputs.configured == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: speakup-${{ github.sha }}
+
+      - name: Preparar cliente SSH
+        if: steps.config.outputs.configured == 'true'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y sshpass
+          mkdir -p "$HOME/.ssh"
+          chmod 700 "$HOME/.ssh"
+          ssh-keyscan -p "$SERVER_PORT" -H "$SERVER_HOST" >> "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/known_hosts"
+
+      - name: Criar ambiente protegido
+        if: steps.config.outputs.configured == 'true'
+        shell: bash
+        run: |
+          umask 077
+          {
+            printf 'API_PORT=%s\n' "$API_PORT"
+            printf 'CLIENT_ORIGIN=%s\n' "$CLIENT_ORIGIN"
+            printf 'MONGODB_URI=%s\n' "$MONGODB_URI"
+            printf 'NOTIFIQUE_CLIENT_ID=%s\n' "$NOTIFIQUE_CLIENT_ID"
+            printf 'NOTIFIQUE_SECRET_KEY=%s\n' "$NOTIFIQUE_SECRET_KEY"
+            printf 'OTP_HASH_SECRET=%s\n' "$OTP_HASH_SECRET"
+            printf 'PLATFORM_URL=%s\n' "$PLATFORM_URL"
+            printf 'INACTIVITY_REMINDERS_ENABLED=%s\n' "$INACTIVITY_REMINDERS_ENABLED"
+            printf 'INACTIVITY_REMINDER_INTERVAL_MINUTES=%s\n' "$INACTIVITY_REMINDER_INTERVAL_MINUTES"
+            printf 'INACTIVITY_REMINDER_BATCH_SIZE=%s\n' "$INACTIVITY_REMINDER_BATCH_SIZE"
+          } > .deploy.env
+
+      - name: Enviar pacote ao servidor
+        if: steps.config.outputs.configured == 'true'
+        shell: bash
+        run: |
+          export SSHPASS="$SSH_PASSWORD"
+          sshpass -e scp -P "$SERVER_PORT" "deploy-${GITHUB_SHA}.tar.gz" "$SERVER_USER@$SERVER_HOST:/tmp/speakup-${GITHUB_SHA}.tar.gz"
+          sshpass -e scp -P "$SERVER_PORT" .deploy.env "$SERVER_USER@$SERVER_HOST:/tmp/speakup-${GITHUB_SHA}.env"
+
+      - name: Ativar nova versão
+        if: steps.config.outputs.configured == 'true'
+        shell: bash
+        run: |
+          export SSHPASS="$SSH_PASSWORD"
+          sshpass -e ssh -p "$SERVER_PORT" "$SERVER_USER@$SERVER_HOST" \
+            "DEPLOY_PATH='$DEPLOY_PATH' RELEASE_ID='$GITHUB_SHA' bash -s" <<'REMOTE'
+          set -Eeuo pipefail
+          [[ "$DEPLOY_PATH" == /var/www/* ]] || { echo "DEPLOY_PATH inválido" >&2; exit 1; }
+          [[ "$RELEASE_ID" =~ ^[0-9a-f]{40}$ ]] || { echo "RELEASE_ID inválido" >&2; exit 1; }
+
+          release="$DEPLOY_PATH/releases/$RELEASE_ID"
+          mkdir -p "$DEPLOY_PATH/releases" "$DEPLOY_PATH/shared"
+          rm -rf -- "$release"
+          mkdir -p "$release"
+          tar -xzf "/tmp/speakup-$RELEASE_ID.tar.gz" -C "$release"
+          mv "/tmp/speakup-$RELEASE_ID.env" "$DEPLOY_PATH/shared/.env"
+          chmod 600 "$DEPLOY_PATH/shared/.env"
+          ln -s "$DEPLOY_PATH/shared/.env" "$release/.env"
+
+          cd "$release"
+          npm ci --omit=dev
+          ln -sfn "$release" "$DEPLOY_PATH/current"
+          DEPLOY_PATH="$DEPLOY_PATH" pm2 startOrReload "$DEPLOY_PATH/current/ecosystem.config.cjs" --update-env
+          pm2 save
+          rm -f "/tmp/speakup-$RELEASE_ID.tar.gz"
+          REMOTE
+
+      - name: Confirmar API
+        if: steps.config.outputs.configured == 'true'
+        shell: bash
+        run: |
+          export SSHPASS="$SSH_PASSWORD"
+          sshpass -e ssh -p "$SERVER_PORT" "$SERVER_USER@$SERVER_HOST" \
+            "curl --fail --silent --show-error --retry 5 --retry-delay 2 http://127.0.0.1:${API_PORT}/api/health"

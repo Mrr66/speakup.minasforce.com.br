@@ -9,3 +9,5 @@ tts/
 npm-debug.log*
 .vite/
 .DS_Store
+.deploy.env
+deploy-*.tar.gz
