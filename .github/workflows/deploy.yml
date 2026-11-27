@@ -63,6 +63,7 @@ jobs:
       SERVER_USER: ${{ vars.SERVER_USER }}
       DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
       SSH_PASSWORD: ${{ secrets.SSH_PASSWORD }}
+      SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
       MONGODB_URI: ${{ secrets.MONGODB_URI }}
       NOTIFIQUE_CLIENT_ID: ${{ secrets.NOTIFIQUE_CLIENT_ID }}
       NOTIFIQUE_SECRET_KEY: ${{ secrets.NOTIFIQUE_SECRET_KEY }}
@@ -78,9 +79,9 @@ jobs:
         id: config
         shell: bash
         run: |
-          if [[ -z "$SSH_PASSWORD" ]]; then
+          if [[ -z "$SSH_PRIVATE_KEY" && -z "$SSH_PASSWORD" ]]; then
             echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "Secret SSH_PASSWORD ainda não configurado; o build foi validado e o deploy será ignorado."
+            echo "Configure SSH_PRIVATE_KEY ou SSH_PASSWORD; o deploy será ignorado."
             exit 0
           fi
           required=(SERVER_HOST SERVER_PORT SERVER_USER DEPLOY_PATH MONGODB_URI NOTIFIQUE_CLIENT_ID NOTIFIQUE_SECRET_KEY OTP_HASH_SECRET API_PORT CLIENT_ORIGIN PLATFORM_URL)
@@ -99,15 +100,23 @@ jobs:
           name: speakup-${{ github.sha }}
 
       - name: Preparar cliente SSH
+        id: ssh
         if: steps.config.outputs.configured == 'true'
         shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install -y sshpass
           mkdir -p "$HOME/.ssh"
           chmod 700 "$HOME/.ssh"
           ssh-keyscan -p "$SERVER_PORT" -H "$SERVER_HOST" >> "$HOME/.ssh/known_hosts"
           chmod 600 "$HOME/.ssh/known_hosts"
+          if [[ -n "$SSH_PRIVATE_KEY" ]]; then
+            printf '%s\n' "$SSH_PRIVATE_KEY" > "$HOME/.ssh/deploy_key"
+            chmod 600 "$HOME/.ssh/deploy_key"
+            echo "type=key" >> "$GITHUB_OUTPUT"
+          else
+            sudo apt-get update
+            sudo apt-get install -y sshpass
+            echo "type=password" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Criar ambiente protegido
         if: steps.config.outputs.configured == 'true'
@@ -131,16 +140,26 @@ jobs:
         if: steps.config.outputs.configured == 'true'
         shell: bash
         run: |
-          export SSHPASS="$SSH_PASSWORD"
-          sshpass -e scp -P "$SERVER_PORT" "deploy-${GITHUB_SHA}.tar.gz" "$SERVER_USER@$SERVER_HOST:/tmp/speakup-${GITHUB_SHA}.tar.gz"
-          sshpass -e scp -P "$SERVER_PORT" .deploy.env "$SERVER_USER@$SERVER_HOST:/tmp/speakup-${GITHUB_SHA}.env"
+          if [[ "${{ steps.ssh.outputs.type }}" == "key" ]]; then
+            SCP=(scp -i "$HOME/.ssh/deploy_key")
+          else
+            export SSHPASS="$SSH_PASSWORD"
+            SCP=(sshpass -e scp)
+          fi
+          "${SCP[@]}" -P "$SERVER_PORT" "deploy-${GITHUB_SHA}.tar.gz" "$SERVER_USER@$SERVER_HOST:/tmp/speakup-${GITHUB_SHA}.tar.gz"
+          "${SCP[@]}" -P "$SERVER_PORT" .deploy.env "$SERVER_USER@$SERVER_HOST:/tmp/speakup-${GITHUB_SHA}.env"
 
       - name: Ativar nova versão
         if: steps.config.outputs.configured == 'true'
         shell: bash
         run: |
-          export SSHPASS="$SSH_PASSWORD"
-          sshpass -e ssh -p "$SERVER_PORT" "$SERVER_USER@$SERVER_HOST" \
+          if [[ "${{ steps.ssh.outputs.type }}" == "key" ]]; then
+            SSH=(ssh -i "$HOME/.ssh/deploy_key")
+          else
+            export SSHPASS="$SSH_PASSWORD"
+            SSH=(sshpass -e ssh)
+          fi
+          "${SSH[@]}" -p "$SERVER_PORT" "$SERVER_USER@$SERVER_HOST" \
             "DEPLOY_PATH='$DEPLOY_PATH' RELEASE_ID='$GITHUB_SHA' bash -s" <<'REMOTE'
           set -Eeuo pipefail
           [[ "$DEPLOY_PATH" == /var/www/* ]] || { echo "DEPLOY_PATH inválido" >&2; exit 1; }
@@ -167,6 +186,11 @@ jobs:
         if: steps.config.outputs.configured == 'true'
         shell: bash
         run: |
-          export SSHPASS="$SSH_PASSWORD"
-          sshpass -e ssh -p "$SERVER_PORT" "$SERVER_USER@$SERVER_HOST" \
+          if [[ "${{ steps.ssh.outputs.type }}" == "key" ]]; then
+            SSH=(ssh -i "$HOME/.ssh/deploy_key")
+          else
+            export SSHPASS="$SSH_PASSWORD"
+            SSH=(sshpass -e ssh)
+          fi
+          "${SSH[@]}" -p "$SERVER_PORT" "$SERVER_USER@$SERVER_HOST" \
             "curl --fail --silent --show-error --retry 5 --retry-delay 2 http://127.0.0.1:${API_PORT}/api/health"
