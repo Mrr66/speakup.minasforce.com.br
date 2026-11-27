@@ -21,10 +21,10 @@ jobs:
       VITE_API_URL: ${{ vars.VITE_API_URL }}
     steps:
       - name: Baixar código
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Preparar Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -45,7 +45,7 @@ jobs:
         run: tar -czf "deploy-${GITHUB_SHA}.tar.gz" dist server package.json package-lock.json ecosystem.config.cjs
 
       - name: Guardar pacote
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: speakup-${{ github.sha }}
           path: deploy-${{ github.sha }}.tar.gz
@@ -94,7 +94,7 @@ jobs:
 
       - name: Baixar pacote
         if: steps.config.outputs.configured == 'true'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: speakup-${{ github.sha }}
 
