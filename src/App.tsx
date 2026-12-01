@@ -467,6 +467,7 @@ function App() {
   const lastFeedbackRef = useRef('')
   const attemptRef = useRef(0)
   const exerciseSequenceRef = useRef(0)
+  const ttsPlaybackIdRef = useRef(0)
   const ttsSocketRef = useRef<WebSocket | null>(null)
   const ttsAudioRef = useRef<HTMLAudioElement | null>(null)
   const ttsResolveRef = useRef<(() => void) | null>(null)
@@ -723,20 +724,31 @@ function App() {
   }
 
   const stopTTS = useCallback(() => {
-    ttsSocketRef.current?.close()
+    // Invalida tambem callbacks que ja estavam na fila do WebSocket antigo.
+    // Fechar o socket e pausar o audio, sozinhos, nao impedem um onmessage
+    // atrasado de criar outro elemento de audio depois da troca de tela.
+    ttsPlaybackIdRef.current += 1
+    const socket = ttsSocketRef.current
     ttsSocketRef.current = null
-    if (ttsAudioRef.current) {
-      ttsAudioRef.current.pause()
-      ttsAudioRef.current.src = ''
-      ttsAudioRef.current = null
+    socket?.close()
+    const audio = ttsAudioRef.current
+    ttsAudioRef.current = null
+    if (audio) {
+      audio.onended = null
+      audio.onerror = null
+      audio.pause()
+      audio.src = ''
     }
-    ttsResolveRef.current?.()
+    const resolveCurrentTTS = ttsResolveRef.current
     ttsResolveRef.current = null
+    resolveCurrentTTS?.()
     setTtsStatus('idle')
   }, [])
 
   const playTTS = useCallback((text: string, rate = 1, language: 'pt-BR' | 'en-US' | 'en-GB' = 'pt-BR', masterId = teacherId) => new Promise<void>((resolve) => {
     stopTTS()
+    const playbackId = ttsPlaybackIdRef.current
+    const isCurrentPlayback = () => ttsPlaybackIdRef.current === playbackId
     ttsResolveRef.current = resolve
     setTtsStatus('loading')
     const socket = new WebSocket(TTS_ENDPOINT)
@@ -750,15 +762,17 @@ function App() {
       if (finished) return
       finished = true
       socket.close()
-      ttsSocketRef.current = null
-      ttsAudioRef.current = null
-      ttsResolveRef.current = null
-      setTtsStatus(status)
+      if (ttsSocketRef.current === socket) ttsSocketRef.current = null
+      if (isCurrentPlayback()) {
+        ttsAudioRef.current = null
+        if (ttsResolveRef.current === resolve) ttsResolveRef.current = null
+        setTtsStatus(status)
+      }
       resolve()
     }
 
     const playNextChunk = async () => {
-      if (isPlaying || finished) return
+      if (!isCurrentPlayback() || isPlaying || finished) return
       const audioBase64 = audioQueue.shift()
       if (!audioBase64) {
         if (receivedLastChunk) finish()
@@ -772,10 +786,13 @@ function App() {
       setTtsStatus('playing')
       audio.onended = () => {
         isPlaying = false
-        ttsAudioRef.current = null
+        if (ttsAudioRef.current === audio) ttsAudioRef.current = null
+        if (!isCurrentPlayback()) return
         void playNextChunk()
       }
-      audio.onerror = () => finish('error')
+      audio.onerror = () => {
+        if (isCurrentPlayback()) finish('error')
+      }
       try {
         await audio.play()
       } catch (error) {
@@ -784,14 +801,21 @@ function App() {
       }
     }
 
-    socket.onopen = () => socket.send(JSON.stringify({
-      text,
-      language,
-      teacher: masterId,
-      speed: masterSpeechRate(masterId, language, rate),
-      stream: true,
-    }))
+    socket.onopen = () => {
+      if (!isCurrentPlayback()) {
+        socket.close()
+        return
+      }
+      socket.send(JSON.stringify({
+        text,
+        language,
+        teacher: masterId,
+        speed: masterSpeechRate(masterId, language, rate),
+        stream: true,
+      }))
+    }
     socket.onmessage = (event) => {
+      if (!isCurrentPlayback()) return
       try {
         const data = JSON.parse(event.data)
         if (data.error || !data.audio_base64) throw new Error(data.error || 'Resposta sem áudio')
@@ -806,7 +830,7 @@ function App() {
       }
     }
     socket.onerror = () => {
-      finish('error')
+      if (isCurrentPlayback()) finish('error')
     }
   }), [stopTTS, teacherId])
 
