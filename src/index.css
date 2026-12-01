@@ -172,6 +172,10 @@ h1 { font: 800 2rem 'Manrope'; letter-spacing: -1.1px; margin: 7px 0 3px; }
 .phrase-chunks button:hover, .phrase-chunks button:focus-visible { background: #e7f3ec; border-color: #a9cdbc; outline: none; }
 .phrase-chunks button b { width: 18px; height: 18px; border-radius: 50%; background: #dcece4; display: grid; place-items: center; font-size: .65rem; }
 .listening-challenge { margin:10px auto 18px; padding:18px; max-width:520px; border:1px solid #dce8e1; border-radius:16px; text-align:center; background:linear-gradient(145deg,#f9fcfa,#f1f7f4); }.listening-orb { width:60px; height:60px; margin:0 auto 10px; border-radius:50%; display:grid; place-items:center; color:#fff; background:linear-gradient(145deg,var(--green),#39a081); box-shadow:0 8px 24px rgba(15,107,85,.2); }.listening-challenge > span { color:var(--green); font-size:.63rem; font-weight:800; letter-spacing:1.3px; }.listening-challenge h2 { margin:4px 0; color:var(--ink); font:700 1.3rem 'Manrope'; }.listening-challenge p { margin:0; color:var(--muted); font-size:.84rem; }
+.listening-reveal { margin:16px auto 0; padding:14px 16px; border:1px solid color-mix(in srgb,var(--green) 28%,#dce8e1); border-radius:12px; background:#fff; box-shadow:0 8px 22px rgba(15,107,85,.08); }
+.listening-reveal small { display:block; margin-bottom:5px; color:var(--green); font-size:.64rem; font-weight:800; letter-spacing:1.15px; }
+.listening-reveal strong { display:block; color:var(--ink); font:700 1.05rem 'Manrope'; }
+.listening-reveal p { margin-top:6px; }
 .success-translation { border-color:#b9dfce; background:#ecf8f2; }.success-translation strong { color:var(--green-dark); }
 .listen-button, .speed-button, .try-button { border: 0; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 9px; }
 .listen-button { color: var(--green); background: transparent; font-weight: 700; }

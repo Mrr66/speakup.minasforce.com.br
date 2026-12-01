@@ -32,7 +32,7 @@ import {
   VolumeX,
   WandSparkles,
 } from 'lucide-react'
-import { additionalLessons } from './data/lessons'
+import { additionalLessons, listeningLessons } from './data/lessons'
 
 type Status = 'idle' | 'listening' | 'success' | 'retry'
 type FeedbackReason = 'pronunciation' | 'missing' | 'extra' | 'order' | 'substitution'
@@ -433,6 +433,7 @@ function App() {
   const [feedbackReason, setFeedbackReason] = useState<FeedbackReason>('pronunciation')
   const [transcript, setTranscript] = useState('')
   const [score, setScore] = useState(0)
+  const [listeningErrorCount, setListeningErrorCount] = useState(0)
   const [playbackRate, setPlaybackRate] = useState(0.65)
   const [activeWord, setActiveWord] = useState<number | null>(null)
   const [showExerciseTip, setShowExerciseTip] = useState(false)
@@ -464,6 +465,7 @@ function App() {
   const transcriptRef = useRef('')
   const recognitionCandidatesRef = useRef<string[]>([])
   const finalRecognitionCandidatesRef = useRef<string[]>([])
+  const evaluationHandledRef = useRef(false)
   const lastFeedbackRef = useRef('')
   const attemptRef = useRef(0)
   const exerciseSequenceRef = useRef(0)
@@ -474,8 +476,10 @@ function App() {
   const masterPreviewRef = useRef(0)
   const musicAudioRef = useRef<HTMLAudioElement | null>(null)
   const musicTargetVolumeRef = useRef(0.15)
-  const lesson = lessons[lessonIndex]
   const activityMode = activityModeForPhase(currentPhase)
+  const lesson = activityMode === 'listening'
+    ? listeningLessons[Math.max(0, Math.floor(currentPhase / 2) - 1)]
+    : lessons[lessonIndex]
   const selectedTeacher = teachers.find((teacher) => teacher.id === teacherId) || teachers[0]
   const currentPronunciationMatch = pronunciationMatch(transcript, lesson.text)
   const currentMissedWords = currentPronunciationMatch.missing
@@ -1061,6 +1065,10 @@ function App() {
           await playTTS(`Eu entendi a seguinte resposta: ${transcript}`, 0.95)
           if (interrupted()) return
         }
+        if (listeningErrorCount >= 10) {
+          await playTTS('Você já tentou algumas vezes. Agora a expressão em inglês está escrita na tela para ajudar você a reconhecer as palavras e preparar a tradução.', 0.95)
+          if (interrupted()) return
+        }
         await playTTS('Escute novamente a expressão em inglês.', 0.95)
         if (interrupted()) return
         await playTTS(lesson.text, playbackRate, 'en-US')
@@ -1117,7 +1125,7 @@ function App() {
     }
     void explain()
     return () => { cancelled = true }
-  }, [activityMode, currentPhase, feedbackReason, lesson.listeningTipSpeech, lesson.text, playTTS, playbackRate, score, status, teacherId, transcript])
+  }, [activityMode, currentPhase, feedbackReason, lesson.listeningTipSpeech, lesson.text, listeningErrorCount, playTTS, playbackRate, score, status, teacherId, transcript])
 
   const speak = (text = lesson.text, rate = playbackRate) => {
     exerciseSequenceRef.current += 1
@@ -1150,10 +1158,30 @@ function App() {
       )
   }
 
+  const applySpeechEvaluation = (candidates: string[]) => {
+    if (evaluationHandledRef.current) return
+    evaluationHandledRef.current = true
+    const evaluation = evaluateSpeech(candidates)
+    const passed = activityMode === 'listening'
+      ? evaluation.score >= 80
+      : 'complete' in evaluation && evaluation.score >= 80 && evaluation.complete
+    transcriptRef.current = evaluation.transcript
+    setTranscript(evaluation.transcript)
+    setScore(evaluation.score)
+    setFeedbackReason(passed || activityMode === 'listening' || !('issue' in evaluation) ? 'pronunciation' : evaluation.issue)
+    if (activityMode === 'listening') {
+      setListeningErrorCount((current) => passed ? 0 : current + 1)
+    } else if (passed) {
+      setPlaybackRate(0.8)
+    }
+    setStatus(passed ? 'success' : 'retry')
+  }
+
   const startListening = () => {
     exerciseSequenceRef.current += 1
     stopTTS()
     attemptRef.current += 1
+    evaluationHandledRef.current = false
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition
     if (!Recognition) return
     const recognition = new Recognition()
@@ -1181,20 +1209,10 @@ function App() {
       setStatus('retry')
     }
     recognition.onend = () => {
-      setStatus((current) => {
-        if (current !== 'listening') return current
-        const candidates = finalRecognitionCandidatesRef.current.length
-          ? finalRecognitionCandidatesRef.current
-          : recognitionCandidatesRef.current
-        const evaluation = evaluateSpeech(candidates)
-        const passed = activityMode === 'listening' ? evaluation.score >= 80 : 'complete' in evaluation && evaluation.score >= 80 && evaluation.complete
-        transcriptRef.current = evaluation.transcript
-        setTranscript(evaluation.transcript)
-        setScore(evaluation.score)
-        setFeedbackReason(passed || activityMode === 'listening' || !('issue' in evaluation) ? 'pronunciation' : evaluation.issue)
-        if (passed && activityMode === 'pronunciation') setPlaybackRate(0.8)
-        return passed ? 'success' : 'retry'
-      })
+      const candidates = finalRecognitionCandidatesRef.current.length
+        ? finalRecognitionCandidatesRef.current
+        : recognitionCandidatesRef.current
+      applySpeechEvaluation(candidates)
     }
     recognitionRef.current = recognition
     setTranscript('')
@@ -1211,14 +1229,7 @@ function App() {
     const candidates = finalRecognitionCandidatesRef.current.length
       ? finalRecognitionCandidatesRef.current
       : recognitionCandidatesRef.current
-    const evaluation = evaluateSpeech(candidates)
-    const passed = activityMode === 'listening' ? evaluation.score >= 80 : 'complete' in evaluation && evaluation.score >= 80 && evaluation.complete
-    transcriptRef.current = evaluation.transcript
-    setTranscript(evaluation.transcript)
-    setScore(evaluation.score)
-    setFeedbackReason(passed || activityMode === 'listening' || !('issue' in evaluation) ? 'pronunciation' : evaluation.issue)
-    if (passed && activityMode === 'pronunciation') setPlaybackRate(0.8)
-    setStatus(passed ? 'success' : 'retry')
+    applySpeechEvaluation(candidates)
   }
 
   const nextLesson = () => {
@@ -1229,6 +1240,7 @@ function App() {
     recognitionCandidatesRef.current = []
     finalRecognitionCandidatesRef.current = []
     setScore(0)
+    setListeningErrorCount(0)
     setActiveWord(null)
     setShowExerciseTip(false)
     setShowExerciseMasterPicker(false)
@@ -1239,7 +1251,9 @@ function App() {
     if (phase > completedPhases + 1) return
     void enterLearningFullscreen()
     setJourneyAnnouncement(null)
-    const phaseLesson = lessons[(phase - 1) % lessons.length]
+    const phaseLesson = activityModeForPhase(phase) === 'listening'
+      ? listeningLessons[Math.max(0, Math.floor(phase / 2) - 1)]
+      : lessons[(phase - 1) % lessons.length]
     setCurrentPhase(phase)
     setLessonIndex((phase - 1) % lessons.length)
     setPlaybackRate(phaseRate(phase))
@@ -1248,6 +1262,7 @@ function App() {
     recognitionCandidatesRef.current = []
     finalRecognitionCandidatesRef.current = []
     setScore(0)
+    setListeningErrorCount(0)
     setActiveWord(null)
     setShowExerciseTip(false)
     setShowExerciseMasterPicker(false)
@@ -1703,6 +1718,11 @@ function App() {
               <span>EXPRESSÃO OCULTA</span>
               <h2>Ouça com atenção</h2>
               <p>Depois, diga em português o que você compreendeu.</p>
+              {listeningErrorCount >= 10 && <div className="listening-reveal" role="status" aria-live="polite">
+                <small>AJUDA LIBERADA</small>
+                <strong>“{lesson.text}”</strong>
+                <p>Agora leia a expressão, escute novamente e diga o significado em português.</p>
+              </div>}
             </div>}
             <div className="playback-controls">
               <button className="listen-button" onClick={() => speak()}>

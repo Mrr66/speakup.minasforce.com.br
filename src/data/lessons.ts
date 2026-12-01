@@ -209,3 +209,104 @@ export const additionalLessons = [
     context: 'A declaração final de confiança para conversar em inglês.', keywords: ['ready', 'real conversation', 'English'], variants: ['Eu estou pronto para uma conversa de verdade em inglês.', 'Estou preparado para conversar de verdade em inglês.'],
   }),
 ]
+
+// Conteúdo próprio das 16 fases de escuta. As frases são curtas e diretas para
+// que o aprendiz treine primeiro a compreensão, sem depender de gramática avançada.
+export const listeningLessons = [
+  lesson({
+    text: 'Where is the station?', translation: 'Onde fica a estação?',
+    words: ['onde', 'fica', 'a', 'estação'], chunks: ['Where is', 'the station'],
+    pronunciation: 'uér iz dhâ stêi-shân', focus: 'the station', tip: 'Escute o nome do lugar no final.',
+    context: 'Uma pergunta simples para encontrar a estação.', keywords: ['where', 'station'], variants: ['Onde está a estação?', 'Onde é a estação?'],
+  }),
+  lesson({
+    text: 'Please speak more slowly.', translation: 'Por favor, fale mais devagar.',
+    words: ['por favor', 'fale', 'mais', 'devagar'], chunks: ['Please speak', 'more slowly'],
+    pronunciation: 'plíz spík mór slôu-li', focus: 'more slowly', tip: 'Perceba o pedido para diminuir a velocidade.',
+    context: 'Um pedido para alguém falar mais devagar.', keywords: ['speak', 'slowly'], variants: ['Fale mais devagar, por favor.', 'Por favor, fale devagar.'],
+  }),
+  lesson({
+    text: 'I need a ticket.', translation: 'Eu preciso de uma passagem.',
+    words: ['eu', 'preciso', 'de uma', 'passagem'], chunks: ['I need', 'a ticket'],
+    pronunciation: 'ai níd a tí-ket', focus: 'a ticket', tip: 'Escute o objeto que a pessoa precisa.',
+    context: 'Uma pessoa diz que precisa de uma passagem.', keywords: ['need', 'ticket'], variants: ['Preciso de uma passagem.', 'Eu preciso de um bilhete.', 'Preciso de um bilhete.'],
+  }),
+  lesson({
+    text: 'How long does it take?', translation: 'Quanto tempo demora?',
+    words: ['quanto tempo', 'isso', 'demora'], chunks: ['How long', 'does it take'],
+    pronunciation: 'rau lóng dâz it têik', focus: 'How long', tip: 'O início pergunta sobre duração.',
+    context: 'Uma pergunta simples sobre quanto tempo algo demora.', keywords: ['how long', 'take'], variants: ['Quanto tempo leva?', 'Quanto demora?'],
+  }),
+  lesson({
+    text: 'Please open the window.', translation: 'Por favor, abra a janela.',
+    words: ['por favor', 'abra', 'a', 'janela'], chunks: ['Please open', 'the window'],
+    pronunciation: 'plíz ôu-pân dhâ uín-dôu', focus: 'the window', tip: 'Escute o objeto que deve ser aberto.',
+    context: 'Um pedido educado para abrir a janela.', keywords: ['open', 'window'], variants: ['Abra a janela, por favor.', 'Por favor, pode abrir a janela?'],
+  }),
+  lesson({
+    text: 'Can you repeat that?', translation: 'Você pode repetir isso?',
+    words: ['pode', 'você', 'repetir', 'isso'], chunks: ['Can you', 'repeat that'],
+    pronunciation: 'kén iu ri-pít dhét', focus: 'repeat that', tip: 'Escute a ação pedida depois de “can you”.',
+    context: 'Um pedido simples para repetir uma informação.', keywords: ['repeat', 'that'], variants: ['Pode repetir isso?', 'Você poderia repetir isso?'],
+  }),
+  lesson({
+    text: 'She finished her homework.', translation: 'Ela terminou a lição de casa.',
+    words: ['ela', 'terminou', 'a lição de casa'], chunks: ['She finished', 'her homework'],
+    pronunciation: 'shi fí-nisht râr rôum-uârk', focus: 'her homework', tip: 'Escute qual tarefa ela terminou.',
+    context: 'Uma informação simples sobre uma tarefa concluída.', keywords: ['finished', 'homework'], variants: ['Ela terminou o dever de casa.', 'Ela fez a lição de casa.', 'Ela fez o dever de casa.'],
+  }),
+  lesson({
+    text: 'What music do you like?', translation: 'De que música você gosta?',
+    words: ['qual', 'música', 'você', 'gosta'], chunks: ['What music', 'do you like'],
+    pronunciation: 'uót miú-zik du iu láik', focus: 'What music', tip: 'A pergunta começa pelo tipo de coisa escolhido.',
+    context: 'Uma pergunta simples sobre gosto musical.', keywords: ['music', 'like'], variants: ['Qual música você gosta?', 'Que música você gosta?', 'De qual música você gosta?'],
+  }),
+  lesson({
+    text: 'The train already left.', translation: 'O trem já partiu.',
+    words: ['o', 'trem', 'já', 'partiu'], chunks: ['The train', 'already left'],
+    pronunciation: 'dhâ trêin ól-ré-di léft', focus: 'already left', tip: 'Escute o que já aconteceu com o trem.',
+    context: 'Uma informação curta sobre a partida do trem.', keywords: ['train', 'left'], variants: ['O trem já saiu.', 'O trem partiu.', 'O trem foi embora.'],
+  }),
+  lesson({
+    text: 'I want to speak English.', translation: 'Eu quero falar inglês.',
+    words: ['eu', 'quero', 'falar', 'inglês'], chunks: ['I want', 'to speak English'],
+    pronunciation: 'ai uónt tâ spík íng-lish', focus: 'speak English', tip: 'Escute o idioma que a pessoa quer falar.',
+    context: 'Uma pessoa expressa o desejo de falar inglês.', keywords: ['want', 'speak English'], variants: ['Quero falar inglês.', 'Eu gostaria de falar inglês.'],
+  }),
+  lesson({
+    text: 'The meeting is next Monday.', translation: 'A reunião é na próxima segunda-feira.',
+    words: ['a', 'reunião', 'é', 'na próxima', 'segunda-feira'], chunks: ['The meeting is', 'next Monday'],
+    pronunciation: 'dhâ mí-tin iz nékst mân-dêi', focus: 'next Monday', tip: 'Escute o dia informado no final.',
+    context: 'Um aviso simples sobre o dia de uma reunião.', keywords: ['meeting', 'Monday'], variants: ['A reunião será na próxima segunda-feira.', 'A reunião é segunda-feira que vem.', 'A reunião será segunda-feira que vem.'],
+  }),
+  lesson({
+    text: 'I prefer to walk.', translation: 'Eu prefiro caminhar.',
+    words: ['eu', 'prefiro', 'caminhar'], chunks: ['I prefer', 'to walk'],
+    pronunciation: 'ai pri-fâr tâ uók', focus: 'prefer to walk', tip: 'Escute a escolha feita pela pessoa.',
+    context: 'Uma pessoa diz que prefere ir caminhando.', keywords: ['prefer', 'walk'], variants: ['Prefiro caminhar.', 'Eu prefiro andar.', 'Prefiro ir a pé.', 'Eu prefiro ir a pé.'],
+  }),
+  lesson({
+    text: 'I will finish the course.', translation: 'Eu terminarei o curso.',
+    words: ['eu', 'vou', 'terminar', 'o', 'curso'], chunks: ['I will finish', 'the course'],
+    pronunciation: 'ai uâl fí-nish dhâ córs', focus: 'finish the course', tip: 'Escute o que a pessoa vai concluir.',
+    context: 'Uma pessoa afirma que vai concluir o curso.', keywords: ['finish', 'course'], variants: ['Eu vou terminar o curso.', 'Terminarei o curso.', 'Vou concluir o curso.', 'Eu concluirei o curso.'],
+  }),
+  lesson({
+    text: 'Practice makes English easier.', translation: 'A prática torna o inglês mais fácil.',
+    words: ['a prática', 'torna', 'o inglês', 'mais fácil'], chunks: ['Practice makes', 'English easier'],
+    pronunciation: 'prék-tis mêiks íng-lish í-ziâr', focus: 'English easier', tip: 'Escute o que fica mais fácil com a prática.',
+    context: 'Uma frase curta sobre o benefício da prática.', keywords: ['practice', 'English', 'easier'], variants: ['Praticar torna o inglês mais fácil.', 'Com prática, o inglês fica mais fácil.', 'A prática deixa o inglês mais fácil.'],
+  }),
+  lesson({
+    text: 'I explained the problem.', translation: 'Eu expliquei o problema.',
+    words: ['eu', 'expliquei', 'o', 'problema'], chunks: ['I explained', 'the problem'],
+    pronunciation: 'ai eks-plêind dhâ pró-blâm', focus: 'the problem', tip: 'Escute o que foi explicado.',
+    context: 'Uma pessoa diz que explicou um problema.', keywords: ['explained', 'problem'], variants: ['Expliquei o problema.', 'Eu consegui explicar o problema.'],
+  }),
+  lesson({
+    text: 'Speaking clearly is important.', translation: 'Falar claramente é importante.',
+    words: ['falar', 'claramente', 'é', 'importante'], chunks: ['Speaking clearly', 'is important'],
+    pronunciation: 'spí-kin clír-li iz im-pór-tânt', focus: 'speaking clearly', tip: 'Escute o que a frase considera importante.',
+    context: 'Uma afirmação simples sobre falar com clareza.', keywords: ['speaking clearly', 'important'], variants: ['Falar com clareza é importante.', 'É importante falar claramente.', 'É importante falar com clareza.'],
+  }),
+]
