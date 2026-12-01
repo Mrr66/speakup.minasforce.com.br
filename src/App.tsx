@@ -462,6 +462,7 @@ function App() {
   const transcriptRef = useRef('')
   const recognitionCandidatesRef = useRef<string[]>([])
   const finalRecognitionCandidatesRef = useRef<string[]>([])
+  const recognitionSilenceTimerRef = useRef<number | null>(null)
   const evaluationHandledRef = useRef(false)
   const lastFeedbackRef = useRef('')
   const attemptRef = useRef(0)
@@ -1176,17 +1177,24 @@ function App() {
     if (!Recognition) return
     const recognition = new Recognition()
     recognition.lang = activityMode === 'pronunciation' ? 'en-US' : 'pt-BR'
-    recognition.continuous = false
+    recognition.continuous = true
     recognition.interimResults = true
     recognition.maxAlternatives = 5
     recognition.onresult = (event) => {
-      const latestResult = event.results[event.results.length - 1]
-      const alternatives = Array.from({ length: latestResult.length }, (_, index) => latestResult[index].transcript)
+      const results = Array.from({ length: event.results.length }, (_, index) => event.results[index])
+      const alternativeCount = Math.min(5, Math.max(...results.map((result) => result.length)))
+      const alternatives = Array.from({ length: alternativeCount }, (_, alternativeIndex) => results
+        .map((result) => result[Math.min(alternativeIndex, result.length - 1)]?.transcript || result[0]?.transcript || '')
+        .join(' ')
+        .replace(/\s+/g, ' ')
+        .trim())
       const current = alternatives[0] || ''
       recognitionCandidatesRef.current = alternatives
-      if (latestResult.isFinal) finalRecognitionCandidatesRef.current = alternatives
+      if (results.every((result) => result.isFinal)) finalRecognitionCandidatesRef.current = alternatives
       transcriptRef.current = current
       setTranscript(current)
+      if (recognitionSilenceTimerRef.current !== null) window.clearTimeout(recognitionSilenceTimerRef.current)
+      recognitionSilenceTimerRef.current = window.setTimeout(() => recognition.stop(), 2600)
     }
     recognition.onerror = (event) => {
       if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
@@ -1199,9 +1207,12 @@ function App() {
       setStatus('retry')
     }
     recognition.onend = () => {
-      const candidates = finalRecognitionCandidatesRef.current.length
-        ? finalRecognitionCandidatesRef.current
-        : recognitionCandidatesRef.current
+      if (recognitionSilenceTimerRef.current !== null) window.clearTimeout(recognitionSilenceTimerRef.current)
+      recognitionSilenceTimerRef.current = null
+      if (recognitionRef.current === recognition) recognitionRef.current = null
+      const candidates = recognitionCandidatesRef.current.length
+        ? recognitionCandidatesRef.current
+        : finalRecognitionCandidatesRef.current
       applySpeechEvaluation(candidates)
     }
     recognitionRef.current = recognition
@@ -1215,11 +1226,9 @@ function App() {
   }
 
   const stopListening = () => {
+    if (recognitionSilenceTimerRef.current !== null) window.clearTimeout(recognitionSilenceTimerRef.current)
+    recognitionSilenceTimerRef.current = null
     recognitionRef.current?.stop()
-    const candidates = finalRecognitionCandidatesRef.current.length
-      ? finalRecognitionCandidatesRef.current
-      : recognitionCandidatesRef.current
-    applySpeechEvaluation(candidates)
   }
 
   const nextLesson = () => {
