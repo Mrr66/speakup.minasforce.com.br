@@ -107,21 +107,18 @@ const teachers = [
     theme: { accent: '#8649c7', dark: '#5b278f', glow: '#d7a9ff', background: '#21122f' },
     description: 'Paciente e acolhedora. Ideal para quem sente vergonha ou insegurança ao falar.',
     introduction: 'Olá, aprendiz. Eu sou Helena, mestra da confiança. Minha missão é ajudar você a falar inglês sem medo, com calma e respeitando o seu ritmo. Cada tentativa é uma conquista. Vamos aprender juntos.',
-    englishIntroduction: 'Do not be afraid of mistakes. Your voice grows stronger with every try.',
   },
   {
     id: 'merlin', name: 'Merlin', role: 'Mestre da fluência', avatar: `${MASTER_AVATAR_URL}/merlin.webp`, color: '#e5c76e', rate: 0.9,
     theme: { accent: '#a87820', dark: '#6e480c', glow: '#f3d979', background: '#281d0d' },
     description: 'Experiente e desafiador. Ajuda a construir precisão, coragem e fluência.',
     introduction: 'Olá, aprendiz. Eu sou Merlin, mestre da fluência. Nossa jornada será desafiadora, mas cada etapa deixará sua pronúncia mais clara e poderosa. Com prática e disciplina, você dominará a magia da conversação.',
-    englishIntroduction: 'With practice and courage, you will master the magic of conversation.',
   },
   {
     id: 'luna', name: 'Luna', role: 'Mestra da escuta', avatar: `${MASTER_AVATAR_URL}/helena.webp`, color: '#79d9df', rate: 1.04,
     theme: { accent: '#197f91', dark: '#0d5969', glow: '#83e6ee', background: '#0d2731' },
     description: 'Atenta e curiosa. Ensina a perceber sons, ritmos e detalhes da fala natural.',
     introduction: 'Olá, eu sou Luna, mestra da escuta. Vou treinar seus ouvidos para reconhecer os sons, o ritmo e as palavras escondidas no inglês falado. Escute com atenção, porque cada som revela uma pista.',
-    englishIntroduction: 'Listen closely. Every sound is a clue to understanding English.',
   },
 ]
 const phaseRate = (phase: number) => Math.min(0.95, Number((0.65 + (phase - 1) * (0.3 / 32)).toFixed(2)))
@@ -473,7 +470,6 @@ function App() {
   const ttsSocketRef = useRef<WebSocket | null>(null)
   const ttsAudioRef = useRef<HTMLAudioElement | null>(null)
   const ttsResolveRef = useRef<(() => void) | null>(null)
-  const masterPreviewRef = useRef(0)
   const musicAudioRef = useRef<HTMLAudioElement | null>(null)
   const musicTargetVolumeRef = useRef(0.15)
   const activityMode = activityModeForPhase(currentPhase)
@@ -838,15 +834,9 @@ function App() {
     }
   }), [stopTTS, teacherId])
 
-  const presentMaster = async (teacher: typeof teachers[number]) => {
-    const previewId = masterPreviewRef.current + 1
-    masterPreviewRef.current = previewId
+  const presentMaster = (teacher: typeof teachers[number]) => {
     setTeacherId(teacher.id)
-    await playTTS(teacher.introduction, teacher.rate, 'pt-BR', teacher.id)
-    if (masterPreviewRef.current !== previewId) return
-    await playTTS('Agora, ouça uma pequena demonstração da minha voz em inglês.', 0.96, 'pt-BR', teacher.id)
-    if (masterPreviewRef.current !== previewId) return
-    await playTTS(teacher.englishIntroduction, 0.85, 'en-US', teacher.id)
+    void playTTS(teacher.introduction, teacher.rate, 'pt-BR', teacher.id)
   }
 
   const confirmTeacher = () => {
