@@ -1119,14 +1119,15 @@ function App() {
     return () => { cancelled = true }
   }, [activityMode, currentPhase, feedbackReason, lesson.listeningTipSpeech, lesson.text, playTTS, playbackRate, score, status, teacherId, transcript])
 
-  const speak = (text = lesson.text) => {
+  const speak = (text = lesson.text, rate = playbackRate) => {
     exerciseSequenceRef.current += 1
     setActiveWord(null)
-    void playTTS(text, playbackRate, 'en-US')
+    void playTTS(text, rate, 'en-US')
   }
 
   const speakWord = (word: string, index: number) => {
     const cleanWord = word.replace(/[^a-zA-Z'-]/g, '')
+    exerciseSequenceRef.current += 1
     setActiveWord(index)
     void playTTS(cleanWord, 0.72, 'en-US')
   }
@@ -1660,7 +1661,7 @@ function App() {
               <div><Lightbulb size={17} /><span><b>Dica de {selectedTeacher.name}</b>{activityMode === 'pronunciation' ? lesson.tip : lesson.listeningContext}</span></div>
               {activityMode === 'pronunciation' ? <button onClick={() => speak(lesson.focus)}><Play size={14} fill="currentColor" /> Ouvir “{lesson.focus}”</button> : <>
                 <p className="listening-keywords"><b>Palavras-chave:</b> {lesson.listeningKeywords.join(' · ')}</p>
-                <button onClick={() => playTTS(lesson.text, Math.max(0.5, playbackRate - 0.15), 'en-US')}><Play size={14} fill="currentColor" /> Ouvir mais devagar</button>
+                <button onClick={() => speak(lesson.text, Math.max(0.5, playbackRate - 0.15))}><Play size={14} fill="currentColor" /> Ouvir mais devagar</button>
               </>}
             </div>}
 
@@ -1704,7 +1705,7 @@ function App() {
               <p>Depois, diga em português o que você compreendeu.</p>
             </div>}
             <div className="playback-controls">
-              <button className="listen-button" onClick={() => playTTS(lesson.text, playbackRate, 'en-US')}>
+              <button className="listen-button" onClick={() => speak()}>
                 <span><Volume2 size={22} /></span>
                 {activityMode === 'pronunciation' ? 'Ouvir novamente' : 'Ouvir expressão'}
               </button>
@@ -1756,12 +1757,12 @@ function App() {
                     <span>COMO PRONUNCIAR</span>
                     <strong>{lesson.pronunciation}</strong>
                     {transcript && missedWords(transcript, lesson.text).length > 0 && <p>Pratique: <b>{missedWords(transcript, lesson.text).slice(0, 4).join(' · ')}</b></p>}
-                    <button onClick={() => playTTS(lesson.text, 0.62, 'en-US')}><Volume2 size={17} /> Ouvir pronúncia lentamente</button>
+                    <button onClick={() => speak(lesson.text, 0.62)}><Volume2 size={17} /> Ouvir pronúncia lentamente</button>
                   </> : <>
                     <span>PISTA DO MESTRE</span>
                     <strong>{lesson.listeningContext}</strong>
                     <p>Palavras-chave: <b>{lesson.listeningKeywords.join(' · ')}</b></p>
-                    <button onClick={() => playTTS(lesson.text, Math.max(0.5, playbackRate - 0.15), 'en-US')}><Headphones size={17} /> Ouvir mais devagar</button>
+                    <button onClick={() => speak(lesson.text, Math.max(0.5, playbackRate - 0.15))}><Headphones size={17} /> Ouvir mais devagar</button>
                   </>}
                 </div>}
                 <button className="try-button" onClick={startListening}><Mic size={18} /> {activityMode === 'pronunciation' ? 'Falar novamente' : 'Responder novamente'}</button>
