@@ -472,6 +472,8 @@ function App() {
   const ttsAudioRef = useRef<HTMLAudioElement | null>(null)
   const ttsResolveRef = useRef<(() => void) | null>(null)
   const musicAudioRef = useRef<HTMLAudioElement | null>(null)
+  const musicAudioContextRef = useRef<AudioContext | null>(null)
+  const musicGainRef = useRef<GainNode | null>(null)
   const musicTargetVolumeRef = useRef(0.15)
   const activityMode = activityModeForPhase(currentPhase)
   const lesson = activityMode === 'listening'
@@ -874,12 +876,46 @@ function App() {
     setHasChosenTeacher(true)
   }
 
+  const applyMusicLevel = (targetVolume: number, muted: boolean) => {
+    const audio = musicAudioRef.current
+    const audioContext = musicAudioContextRef.current
+    const gain = musicGainRef.current
+    musicTargetVolumeRef.current = targetVolume
+    if (!audio) return
+
+    audio.muted = muted
+    if (gain && audioContext) {
+      audio.volume = 1
+      gain.gain.cancelScheduledValues(audioContext.currentTime)
+      gain.gain.setValueAtTime(targetVolume, audioContext.currentTime)
+    } else {
+      audio.volume = targetVolume
+    }
+
+    if (muted || targetVolume === 0) audio.pause()
+  }
+
   const toggleMusic = () => {
-    setMusicMuted((muted) => {
-      const nextMuted = !muted
-      localStorage.setItem('speakup-music-muted', String(nextMuted))
-      return nextMuted
-    })
+    const nextMuted = !musicMuted
+    localStorage.setItem('speakup-music-muted', String(nextMuted))
+    setMusicMuted(nextMuted)
+
+    if (nextMuted) {
+      applyMusicLevel(0, true)
+      return
+    }
+
+    const baseVolume = showJourney || showIntroduction ? 0.15 : 0.03
+    const targetVolume = status === 'listening' ? 0 : ttsStatus === 'loading' || ttsStatus === 'playing' ? Math.min(baseVolume, 0.05) : baseVolume
+    applyMusicLevel(targetVolume, targetVolume === 0)
+    const audio = musicAudioRef.current
+    const audioContext = musicAudioContextRef.current
+    if (targetVolume > 0 && audio) {
+      const resumePromise = audioContext?.state === 'suspended' ? audioContext.resume() : Promise.resolve()
+      const playPromise = audio.play()
+      void Promise.all([resumePromise, playPromise])
+        .catch((error) => console.warn('[Música] O Safari ainda não autorizou a reprodução', error))
+    }
   }
 
   const toggleStudyReminders = async () => {
@@ -985,11 +1021,36 @@ function App() {
   }, [microphoneStatus, stopTTS])
 
   useEffect(() => {
-    const audio = new Audio(BACKGROUND_MUSIC_URL)
+    const audio = new Audio()
+    audio.crossOrigin = 'anonymous'
+    audio.src = BACKGROUND_MUSIC_URL
     audio.loop = true
     audio.preload = 'auto'
-    audio.volume = musicTargetVolumeRef.current
     musicAudioRef.current = audio
+
+    const SafariAudioContext = (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+    const AudioContextConstructor = window.AudioContext || SafariAudioContext
+    let audioContext: AudioContext | null = null
+    let gain: GainNode | null = null
+    if (AudioContextConstructor) {
+      try {
+        audioContext = new AudioContextConstructor()
+        const source = audioContext.createMediaElementSource(audio)
+        gain = audioContext.createGain()
+        gain.gain.value = musicTargetVolumeRef.current
+        source.connect(gain)
+        gain.connect(audioContext.destination)
+        musicAudioContextRef.current = audioContext
+        musicGainRef.current = gain
+        audio.volume = 1
+      } catch (error) {
+        console.warn('[Música] Controle avançado de volume indisponível', error)
+        audio.volume = musicTargetVolumeRef.current
+      }
+    } else {
+      audio.volume = musicTargetVolumeRef.current
+    }
+    audio.muted = musicTargetVolumeRef.current === 0
 
     let starting = false
     const removeActivationListeners = () => {
@@ -999,9 +1060,11 @@ function App() {
       window.removeEventListener('keydown', activateMusic)
     }
     const activateMusic = () => {
-      if (starting || !audio.paused) return
+      if (musicTargetVolumeRef.current <= 0 || audio.muted || starting || !audio.paused) return
       starting = true
-      void audio.play()
+      const resumePromise = audioContext?.state === 'suspended' ? audioContext.resume() : Promise.resolve()
+      const playPromise = audio.play()
+      void Promise.all([resumePromise, playPromise])
         .then(() => { starting = false })
         .catch((error) => {
           starting = false
@@ -1016,7 +1079,11 @@ function App() {
       removeActivationListeners()
       audio.pause()
       audio.src = ''
+      gain?.disconnect()
+      void audioContext?.close()
       musicAudioRef.current = null
+      musicGainRef.current = null
+      musicAudioContextRef.current = null
     }
   }, [])
 
@@ -1026,9 +1093,12 @@ function App() {
     musicTargetVolumeRef.current = targetVolume
     const audio = musicAudioRef.current
     if (audio) {
-      audio.volume = targetVolume
-      if (ttsStatus === 'idle' && audio.paused) {
-        void audio.play().catch(() => { /* Um novo toque do usuário tentará novamente. */ })
+      applyMusicLevel(targetVolume, targetVolume === 0)
+      const audioContext = musicAudioContextRef.current
+      if (targetVolume > 0 && audio.paused) {
+        void (audioContext?.state === 'suspended' ? audioContext.resume() : Promise.resolve())
+          .then(() => audio.play())
+          .catch(() => { /* Um novo toque do usuário tentará novamente. */ })
       }
     }
   }, [musicMuted, showIntroduction, showJourney, status, ttsStatus])
