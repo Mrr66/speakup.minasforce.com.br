@@ -40,6 +40,7 @@ jobs:
           node --check server/index.js
           node --check server/services/notifiqueMe.js
           node --check server/services/inactivityReminder.js
+          node --check server/services/groqConversation.js
 
       - name: Montar pacote de implantação
         run: tar -czf "deploy-${GITHUB_SHA}.tar.gz" dist server package.json package-lock.json ecosystem.config.cjs
@@ -68,12 +69,15 @@ jobs:
       NOTIFIQUE_CLIENT_ID: ${{ secrets.NOTIFIQUE_CLIENT_ID }}
       NOTIFIQUE_SECRET_KEY: ${{ secrets.NOTIFIQUE_SECRET_KEY }}
       OTP_HASH_SECRET: ${{ secrets.OTP_HASH_SECRET }}
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       API_PORT: ${{ vars.API_PORT }}
       CLIENT_ORIGIN: ${{ vars.CLIENT_ORIGIN }}
       PLATFORM_URL: ${{ vars.PLATFORM_URL }}
       INACTIVITY_REMINDERS_ENABLED: ${{ vars.INACTIVITY_REMINDERS_ENABLED }}
       INACTIVITY_REMINDER_INTERVAL_MINUTES: ${{ vars.INACTIVITY_REMINDER_INTERVAL_MINUTES }}
       INACTIVITY_REMINDER_BATCH_SIZE: ${{ vars.INACTIVITY_REMINDER_BATCH_SIZE }}
+      GROQ_API_BASE_URL: ${{ vars.GROQ_API_BASE_URL }}
+      GROQ_MODEL: ${{ vars.GROQ_MODEL }}
     steps:
       - name: Verificar configuração do deploy
         id: config
@@ -84,7 +88,7 @@ jobs:
             echo "Configure SSH_PRIVATE_KEY ou SSH_PASSWORD; o deploy será ignorado."
             exit 0
           fi
-          required=(SERVER_HOST SERVER_PORT SERVER_USER DEPLOY_PATH MONGODB_URI NOTIFIQUE_CLIENT_ID NOTIFIQUE_SECRET_KEY OTP_HASH_SECRET API_PORT CLIENT_ORIGIN PLATFORM_URL)
+          required=(SERVER_HOST SERVER_PORT SERVER_USER DEPLOY_PATH MONGODB_URI NOTIFIQUE_CLIENT_ID NOTIFIQUE_SECRET_KEY OTP_HASH_SECRET GROQ_API_KEY API_PORT CLIENT_ORIGIN PLATFORM_URL)
           for name in "${required[@]}"; do
             if [[ -z "${!name}" ]]; then
               echo "Variável obrigatória ausente: $name" >&2
@@ -130,6 +134,9 @@ jobs:
             printf 'NOTIFIQUE_CLIENT_ID=%s\n' "$NOTIFIQUE_CLIENT_ID"
             printf 'NOTIFIQUE_SECRET_KEY=%s\n' "$NOTIFIQUE_SECRET_KEY"
             printf 'OTP_HASH_SECRET=%s\n' "$OTP_HASH_SECRET"
+            printf 'GROQ_API_KEY=%s\n' "$GROQ_API_KEY"
+            printf 'GROQ_API_BASE_URL=%s\n' "${GROQ_API_BASE_URL:-https://api.groq.com/openai/v1}"
+            printf 'GROQ_MODEL=%s\n' "${GROQ_MODEL:-openai/gpt-oss-20b}"
             printf 'PLATFORM_URL=%s\n' "$PLATFORM_URL"
             printf 'INACTIVITY_REMINDERS_ENABLED=%s\n' "$INACTIVITY_REMINDERS_ENABLED"
             printf 'INACTIVITY_REMINDER_INTERVAL_MINUTES=%s\n' "$INACTIVITY_REMINDER_INTERVAL_MINUTES"

@@ -59,6 +59,23 @@ type RankingEntry = {
   rankingPoints: number
 }
 type RankingData = { leaders: RankingEntry[]; current: RankingEntry | null; totalPlayers: number }
+type ConversationCorrection = {
+  explanationPortuguese: string
+  correctedEnglish: string
+  pronunciationPortuguese: string
+}
+type ConversationTurn = {
+  replyEnglish: string
+  questionEnglish: string
+  correction: ConversationCorrection | null
+}
+type ConversationMessage = {
+  id: string
+  role: 'user' | 'assistant'
+  content: string
+  question?: string
+  correction?: ConversationCorrection | null
+}
 
 const TOTAL_PHASES = 33
 const PHASE_NAMES = [
@@ -458,11 +475,19 @@ function App() {
   const [rankingNextPhase, setRankingNextPhase] = useState<number | null>(null)
   const [microphoneStatus, setMicrophoneStatus] = useState<MicrophoneStatus>('checking')
   const [microphoneIssue, setMicrophoneIssue] = useState('')
+  const [showFreeMode, setShowFreeMode] = useState(false)
+  const [conversationMessages, setConversationMessages] = useState<ConversationMessage[]>([])
+  const [conversationStatus, setConversationStatus] = useState<'idle' | 'listening' | 'thinking' | 'speaking'>('idle')
+  const [conversationTranscript, setConversationTranscript] = useState('')
+  const [conversationError, setConversationError] = useState('')
   const recognitionRef = useRef<SpeechRecognition | null>(null)
   const transcriptRef = useRef('')
   const recognitionCandidatesRef = useRef<string[]>([])
   const finalRecognitionCandidatesRef = useRef<string[]>([])
   const recognitionSilenceTimerRef = useRef<number | null>(null)
+  const conversationHandledRef = useRef(false)
+  const conversationSequenceRef = useRef(0)
+  const conversationEndRef = useRef<HTMLDivElement | null>(null)
   const evaluationHandledRef = useRef(false)
   const lastFeedbackRef = useRef('')
   const attemptRef = useRef(0)
@@ -1424,6 +1449,168 @@ function App() {
     }
   }
 
+  const conversationMessageId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+
+  const speakConversationTurn = async (turn: ConversationTurn, sequenceId: number) => {
+    if (turn.correction) {
+      await playTTS(`Uma pequena correção. ${turn.correction.explanationPortuguese} ${turn.correction.pronunciationPortuguese}`, 0.95, 'pt-BR')
+      if (conversationSequenceRef.current !== sequenceId) return
+      await playTTS(turn.correction.correctedEnglish, 0.82, 'en-US')
+      if (conversationSequenceRef.current !== sequenceId) return
+    }
+    await playTTS(`${turn.replyEnglish} ${turn.questionEnglish}`, 0.92, 'en-US')
+    if (conversationSequenceRef.current === sequenceId) setConversationStatus('idle')
+  }
+
+  const sendConversationTurn = async (transcriptText: string, alternatives: string[]) => {
+    const userMessage: ConversationMessage = { id: conversationMessageId(), role: 'user', content: transcriptText }
+    const previousMessages = conversationMessages
+    setConversationMessages((messages) => [...messages, userMessage])
+    setConversationStatus('thinking')
+    setConversationError('')
+    try {
+      const { turn } = await apiRequest<{ turn: ConversationTurn }>('/conversation/turn', {
+        method: 'POST',
+        body: JSON.stringify({
+          transcript: transcriptText,
+          alternatives,
+          master: teacherId,
+          history: previousMessages.slice(-8).map((message) => ({
+            role: message.role,
+            content: message.role === 'assistant' ? `${message.content} ${message.question || ''}`.trim() : message.content,
+          })),
+        }),
+      })
+      const assistantMessage: ConversationMessage = {
+        id: conversationMessageId(),
+        role: 'assistant',
+        content: turn.replyEnglish,
+        question: turn.questionEnglish,
+        correction: turn.correction,
+      }
+      setConversationMessages((messages) => [...messages, assistantMessage])
+      setConversationStatus('speaking')
+      const sequenceId = conversationSequenceRef.current + 1
+      conversationSequenceRef.current = sequenceId
+      void speakConversationTurn(turn, sequenceId)
+    } catch (error) {
+      setConversationStatus('idle')
+      setConversationError(error instanceof Error ? error.message : 'O Mestre não conseguiu responder. Tente novamente.')
+    }
+  }
+
+  const startFreeConversationListening = () => {
+    conversationSequenceRef.current += 1
+    stopTTS()
+    setConversationError('')
+    setConversationTranscript('')
+    conversationHandledRef.current = false
+    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition
+    if (!Recognition) {
+      setConversationError('Use Chrome, Edge ou Safari com reconhecimento de voz disponível.')
+      return
+    }
+
+    const recognition = new Recognition()
+    recognition.lang = 'en-US'
+    recognition.continuous = true
+    recognition.interimResults = true
+    recognition.maxAlternatives = 5
+    recognition.onresult = (event) => {
+      const results = Array.from({ length: event.results.length }, (_, index) => event.results[index])
+      const alternativeCount = Math.min(5, Math.max(...results.map((result) => result.length)))
+      const alternatives = Array.from({ length: alternativeCount }, (_, alternativeIndex) => results
+        .map((result) => result[Math.min(alternativeIndex, result.length - 1)]?.transcript || result[0]?.transcript || '')
+        .join(' ')
+        .replace(/\s+/g, ' ')
+        .trim())
+      recognitionCandidatesRef.current = alternatives
+      const current = alternatives[0] || ''
+      setConversationTranscript(current)
+      if (recognitionSilenceTimerRef.current !== null) window.clearTimeout(recognitionSilenceTimerRef.current)
+      recognitionSilenceTimerRef.current = window.setTimeout(() => recognition.stop(), 2400)
+    }
+    recognition.onerror = (event) => {
+      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+        setMicrophoneStatus('denied')
+        setMicrophoneIssue('O navegador bloqueou o microfone. Libere a permissão do site para continuar.')
+      } else if (event.error !== 'no-speech') {
+        setConversationError('Não consegui acessar sua voz. Tente novamente.')
+      }
+    }
+    recognition.onend = () => {
+      if (recognitionSilenceTimerRef.current !== null) window.clearTimeout(recognitionSilenceTimerRef.current)
+      recognitionSilenceTimerRef.current = null
+      if (recognitionRef.current === recognition) recognitionRef.current = null
+      if (conversationHandledRef.current) return
+      conversationHandledRef.current = true
+      const alternatives = recognitionCandidatesRef.current
+      const current = alternatives[0]?.trim() || ''
+      if (!current) {
+        setConversationStatus('idle')
+        setConversationError('Não consegui compreender. Fale novamente, um pouco mais perto do microfone.')
+        return
+      }
+      void sendConversationTurn(current, alternatives)
+    }
+    recognitionCandidatesRef.current = []
+    recognitionRef.current = recognition
+    setConversationStatus('listening')
+    recognition.start()
+  }
+
+  const stopFreeConversationListening = () => {
+    if (recognitionSilenceTimerRef.current !== null) window.clearTimeout(recognitionSilenceTimerRef.current)
+    recognitionSilenceTimerRef.current = null
+    recognitionRef.current?.stop()
+  }
+
+  const replayFreeCorrection = (text: string) => {
+    const sequenceId = conversationSequenceRef.current + 1
+    conversationSequenceRef.current = sequenceId
+    setConversationStatus('speaking')
+    void playTTS(text, 0.78, 'en-US').then(() => {
+      if (conversationSequenceRef.current === sequenceId) setConversationStatus('idle')
+    })
+  }
+
+  const openFreeConversation = () => {
+    if (completedPhases < TOTAL_PHASES) return
+    const greeting = `Congratulations on completing your journey! I'm ${selectedTeacher.name}.`
+    const question = 'What would you like to talk about today?'
+    setConversationMessages([{ id: conversationMessageId(), role: 'assistant', content: greeting, question }])
+    setConversationTranscript('')
+    setConversationError('')
+    setConversationStatus('speaking')
+    setShowJourney(false)
+    setShowFreeMode(true)
+    void enterLearningFullscreen()
+    const sequenceId = conversationSequenceRef.current + 1
+    conversationSequenceRef.current = sequenceId
+    void playTTS(`${greeting} ${question}`, 0.92, 'en-US').then(() => {
+      if (conversationSequenceRef.current === sequenceId) setConversationStatus('idle')
+    })
+  }
+
+  const closeFreeConversation = () => {
+    conversationSequenceRef.current += 1
+    conversationHandledRef.current = true
+    if (recognitionSilenceTimerRef.current !== null) window.clearTimeout(recognitionSilenceTimerRef.current)
+    recognitionSilenceTimerRef.current = null
+    recognitionRef.current?.stop()
+    recognitionRef.current = null
+    stopTTS()
+    setConversationStatus('idle')
+    setShowFreeMode(false)
+    setShowJourney(true)
+    void leaveLearningFullscreen()
+  }
+
+  useEffect(() => {
+    if (!showFreeMode) return
+    conversationEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+  }, [conversationMessages, conversationStatus, showFreeMode])
+
   if (microphoneStatus !== 'granted') return (
     <div className="magic-app microphone-gate">
       <header className="magic-topbar">
@@ -1508,6 +1695,57 @@ function App() {
             </>}
           </form>
         </section>}
+      </main>
+    </div>
+  )
+
+  if (showFreeMode) return (
+    <div className="free-conversation-page" style={{'--master-accent': selectedTeacher.theme.accent, '--master-glow': selectedTeacher.theme.glow, '--master-background': selectedTeacher.theme.background} as React.CSSProperties}>
+      <header className="free-conversation-topbar">
+        <button type="button" onClick={closeFreeConversation}><ArrowLeft size={18} /> Voltar ao mapa</button>
+        <div><img src={selectedTeacher.avatar} alt="" /><span><small>CONVERSAÇÃO LIVRE</small><strong>{selectedTeacher.name}</strong></span></div>
+        <span className={`free-conversation-state ${conversationStatus}`}>{conversationStatus === 'listening' ? 'Ouvindo você' : conversationStatus === 'thinking' ? 'Pensando...' : conversationStatus === 'speaking' ? 'Falando' : 'Pronto'}</span>
+      </header>
+      <main className="free-conversation-main">
+        <section className="free-conversation-heading">
+          <span><Sparkles size={14} /> MODO LIVRE DESBLOQUEADO</span>
+          <h1>Converse como em um encontro real.</h1>
+          <p>Fale em inglês. Seu Mestre responderá, manterá a conversa e explicará em português quando houver algo importante para corrigir.</p>
+        </section>
+        <section className="conversation-thread" aria-live="polite">
+          {conversationMessages.map((message) => <article key={message.id} className={`conversation-message ${message.role}`}>
+            <div className="conversation-message-author">{message.role === 'assistant' ? <img src={selectedTeacher.avatar} alt="" /> : <span>{(playerProfile?.name || 'A').charAt(0).toUpperCase()}</span>}</div>
+            <div className="conversation-message-content">
+              <small>{message.role === 'assistant' ? selectedTeacher.name : 'Você'}</small>
+              {message.role === 'assistant' ? <>
+                <p lang="en">{message.content}</p>
+                {message.correction && <div className="conversation-correction">
+                  <span><Lightbulb size={15} /> CORREÇÃO DO MESTRE</span>
+                  <p>{message.correction.explanationPortuguese}</p>
+                  <strong lang="en">“{message.correction.correctedEnglish}”</strong>
+                  {message.correction.pronunciationPortuguese && <em>{message.correction.pronunciationPortuguese}</em>}
+                  <button type="button" onClick={() => replayFreeCorrection(message.correction!.correctedEnglish)}><Volume2 size={15} /> Ouvir forma correta</button>
+                </div>}
+                {message.question && <p className="conversation-question" lang="en">{message.question}</p>}
+              </> : <p lang="en">{message.content}</p>}
+            </div>
+          </article>)}
+          {conversationStatus === 'thinking' && <article className="conversation-message assistant pending"><div className="conversation-message-author"><img src={selectedTeacher.avatar} alt="" /></div><div className="conversation-message-content"><small>{selectedTeacher.name}</small><p><Sparkles size={15} /> Preparando uma resposta curta...</p></div></article>}
+          <div ref={conversationEndRef} />
+        </section>
+        <section className="free-conversation-controls">
+          {conversationTranscript && conversationStatus === 'listening' && <p className="live-conversation-transcript">“{conversationTranscript}”</p>}
+          {conversationError && <p className="free-conversation-error" role="alert">{conversationError}</p>}
+          <button
+            type="button"
+            className={conversationStatus === 'listening' ? 'recording' : ''}
+            disabled={conversationStatus === 'thinking'}
+            onClick={conversationStatus === 'listening' ? stopFreeConversationListening : startFreeConversationListening}
+          >
+            {conversationStatus === 'listening' ? <Pause size={27} /> : conversationStatus === 'thinking' ? <Sparkles size={27} /> : <Mic size={29} />}
+          </button>
+          <div><strong>{conversationStatus === 'listening' ? 'Estou ouvindo...' : conversationStatus === 'thinking' ? 'Seu Mestre está pensando...' : conversationStatus === 'speaking' ? 'Toque para interromper e responder' : 'Toque e fale em inglês'}</strong><small>{conversationStatus === 'listening' ? 'Fale naturalmente e faça uma pequena pausa ao terminar.' : 'As respostas serão curtas para manter o ritmo da conversa.'}</small></div>
+        </section>
       </main>
     </div>
   )
@@ -1652,8 +1890,8 @@ function App() {
               <span className="phase-stars">{[1,2,3].map(star => <Star key={star} size={14} fill={completed ? 'currentColor' : 'none'} />)}</span>
             </button>
           })}
-          <article className={`free-mode ${completedPhases === 33 ? 'unlocked' : ''}`}>
-            <div><Sparkles size={30} /></div><span>{completedPhases === 33 ? 'DESBLOQUEADO' : 'RECOMPENSA FINAL'}</span><h3>Conversação Livre</h3><p>Converse com um agente de IA sobre qualquer assunto.</p><button disabled={completedPhases < 33}>{completedPhases === 33 ? 'Entrar no modo livre' : <><Lock size={15}/> Complete as 33 fases</>}</button>
+          <article className={`free-mode ${completedPhases >= TOTAL_PHASES ? 'unlocked' : ''}`}>
+            <div><Sparkles size={30} /></div><span>{completedPhases >= TOTAL_PHASES ? 'DESBLOQUEADO' : 'RECOMPENSA FINAL'}</span><h3>Conversação Livre</h3><p>Converse em inglês com seu Mestre, receba correções curtas e pratique situações reais.</p><button disabled={completedPhases < TOTAL_PHASES} onClick={openFreeConversation}>{completedPhases >= TOTAL_PHASES ? 'Entrar no modo livre' : <><Lock size={15}/> Complete as 33 fases</>}</button>
           </article>
         </section>
       </main>

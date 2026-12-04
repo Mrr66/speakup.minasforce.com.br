@@ -8,6 +8,7 @@ import mongoose from 'mongoose'
 import { GameUser } from './models/GameUser.js'
 import { PhoneVerification } from './models/PhoneVerification.js'
 import { startInactivityReminderScheduler } from './services/inactivityReminder.js'
+import { createConversationTurn } from './services/groqConversation.js'
 import { sendWhatsAppNotification } from './services/notifiqueMe.js'
 
 dotenv.config()
@@ -32,6 +33,7 @@ app.use('/api', rateLimit({ windowMs: 15 * 60 * 1000, limit: 200, standardHeader
 
 const authLimiter = rateLimit({ windowMs: 10 * 60 * 1000, limit: 20, standardHeaders: 'draft-7', legacyHeaders: false })
 const verificationLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 5, standardHeaders: 'draft-7', legacyHeaders: false })
+const conversationLimiter = rateLimit({ windowMs: 10 * 60 * 1000, limit: 40, standardHeaders: 'draft-7', legacyHeaders: false })
 const normalizePhone = (value = '') => {
   let phone = String(value).replace(/\D/g, '').replace(/^0+/, '')
   if (phone.length === 10 || phone.length === 11) phone = `55${phone}`
@@ -327,6 +329,26 @@ app.get('/api/ranking', requireSession, async (req, res, next) => {
     })
   } catch (error) {
     next(error)
+  }
+})
+
+app.post('/api/conversation/turn', conversationLimiter, requireSession, async (req, res) => {
+  if (req.gameUser.progress.completedPhases < 33) {
+    return res.status(403).json({ error: 'Conclua as 33 fases para desbloquear a conversação livre.' })
+  }
+
+  const transcript = String(req.body.transcript || '').replace(/\s+/g, ' ').trim().slice(0, 500)
+  if (!transcript) return res.status(400).json({ error: 'Não foi possível compreender sua fala. Tente novamente.' })
+  const alternatives = Array.isArray(req.body.alternatives) ? req.body.alternatives : []
+  const history = Array.isArray(req.body.history) ? req.body.history : []
+  const master = validMaster(req.body.master) || req.gameUser.progress.selectedMaster || 'helena'
+
+  try {
+    const turn = await createConversationTurn({ transcript, alternatives, history, master })
+    return res.json({ turn })
+  } catch (error) {
+    console.error('[Groq] Não foi possível gerar a conversa:', error.message)
+    return res.status(502).json({ error: 'O Mestre não conseguiu responder agora. Aguarde alguns segundos e tente novamente.' })
   }
 })
 
