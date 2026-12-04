@@ -18,6 +18,7 @@ import {
   Medal,
   MessageCircle,
   Mic,
+  MicOff,
   Music2,
   Pause,
   Play,
@@ -480,6 +481,7 @@ function App() {
   const [conversationStatus, setConversationStatus] = useState<'idle' | 'listening' | 'thinking' | 'speaking'>('idle')
   const [conversationTranscript, setConversationTranscript] = useState('')
   const [conversationError, setConversationError] = useState('')
+  const [conversationMicrophoneMuted, setConversationMicrophoneMuted] = useState(false)
   const recognitionRef = useRef<SpeechRecognition | null>(null)
   const transcriptRef = useRef('')
   const recognitionCandidatesRef = useRef<string[]>([])
@@ -487,6 +489,8 @@ function App() {
   const recognitionSilenceTimerRef = useRef<number | null>(null)
   const conversationHandledRef = useRef(false)
   const conversationSequenceRef = useRef(0)
+  const conversationMicrophoneMutedRef = useRef(false)
+  const conversationAutoListenRef = useRef(false)
   const conversationEndRef = useRef<HTMLDivElement | null>(null)
   const evaluationHandledRef = useRef(false)
   const lastFeedbackRef = useRef('')
@@ -1459,7 +1463,10 @@ function App() {
       if (conversationSequenceRef.current !== sequenceId) return
     }
     await playTTS(`${turn.replyEnglish} ${turn.questionEnglish}`, 0.92, 'en-US')
-    if (conversationSequenceRef.current === sequenceId) setConversationStatus('idle')
+    if (conversationSequenceRef.current === sequenceId) {
+      conversationAutoListenRef.current = !conversationMicrophoneMutedRef.current
+      setConversationStatus('idle')
+    }
   }
 
   const sendConversationTurn = async (transcriptText: string, alternatives: string[]) => {
@@ -1500,6 +1507,7 @@ function App() {
   }
 
   const startFreeConversationListening = () => {
+    if (conversationMicrophoneMutedRef.current) return
     conversationSequenceRef.current += 1
     stopTTS()
     setConversationError('')
@@ -1534,14 +1542,15 @@ function App() {
       if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
         setMicrophoneStatus('denied')
         setMicrophoneIssue('O navegador bloqueou o microfone. Libere a permissão do site para continuar.')
-      } else if (event.error !== 'no-speech') {
+      } else if (event.error !== 'no-speech' && event.error !== 'aborted') {
         setConversationError('Não consegui acessar sua voz. Tente novamente.')
       }
     }
     recognition.onend = () => {
       if (recognitionSilenceTimerRef.current !== null) window.clearTimeout(recognitionSilenceTimerRef.current)
       recognitionSilenceTimerRef.current = null
-      if (recognitionRef.current === recognition) recognitionRef.current = null
+      if (recognitionRef.current !== recognition) return
+      recognitionRef.current = null
       if (conversationHandledRef.current) return
       conversationHandledRef.current = true
       const alternatives = recognitionCandidatesRef.current
@@ -1556,7 +1565,13 @@ function App() {
     recognitionCandidatesRef.current = []
     recognitionRef.current = recognition
     setConversationStatus('listening')
-    recognition.start()
+    try {
+      recognition.start()
+    } catch {
+      recognitionRef.current = null
+      setConversationStatus('idle')
+      setConversationError('Não foi possível iniciar o microfone automaticamente. Ative-o e tente novamente.')
+    }
   }
 
   const stopFreeConversationListening = () => {
@@ -1570,8 +1585,32 @@ function App() {
     conversationSequenceRef.current = sequenceId
     setConversationStatus('speaking')
     void playTTS(text, 0.78, 'en-US').then(() => {
-      if (conversationSequenceRef.current === sequenceId) setConversationStatus('idle')
+      if (conversationSequenceRef.current === sequenceId) {
+        conversationAutoListenRef.current = !conversationMicrophoneMutedRef.current
+        setConversationStatus('idle')
+      }
     })
+  }
+
+  const toggleFreeConversationMicrophone = () => {
+    const willMute = !conversationMicrophoneMutedRef.current
+    conversationMicrophoneMutedRef.current = willMute
+    setConversationMicrophoneMuted(willMute)
+    setConversationError('')
+    if (willMute) {
+      conversationAutoListenRef.current = false
+      conversationHandledRef.current = true
+      recognitionCandidatesRef.current = []
+      if (recognitionSilenceTimerRef.current !== null) window.clearTimeout(recognitionSilenceTimerRef.current)
+      recognitionSilenceTimerRef.current = null
+      const activeRecognition = recognitionRef.current
+      recognitionRef.current = null
+      activeRecognition?.stop()
+      setConversationTranscript('')
+      if (conversationStatus === 'listening') setConversationStatus('idle')
+    } else if (conversationStatus === 'idle') {
+      conversationAutoListenRef.current = true
+    }
   }
 
   const openFreeConversation = () => {
@@ -1581,6 +1620,9 @@ function App() {
     setConversationMessages([{ id: conversationMessageId(), role: 'assistant', content: greeting, question }])
     setConversationTranscript('')
     setConversationError('')
+    conversationMicrophoneMutedRef.current = false
+    conversationAutoListenRef.current = false
+    setConversationMicrophoneMuted(false)
     setConversationStatus('speaking')
     setShowJourney(false)
     setShowFreeMode(true)
@@ -1588,7 +1630,10 @@ function App() {
     const sequenceId = conversationSequenceRef.current + 1
     conversationSequenceRef.current = sequenceId
     void playTTS(`${greeting} ${question}`, 0.92, 'en-US').then(() => {
-      if (conversationSequenceRef.current === sequenceId) setConversationStatus('idle')
+      if (conversationSequenceRef.current === sequenceId) {
+        conversationAutoListenRef.current = !conversationMicrophoneMutedRef.current
+        setConversationStatus('idle')
+      }
     })
   }
 
@@ -1600,6 +1645,9 @@ function App() {
     recognitionRef.current?.stop()
     recognitionRef.current = null
     stopTTS()
+    conversationMicrophoneMutedRef.current = false
+    conversationAutoListenRef.current = false
+    setConversationMicrophoneMuted(false)
     setConversationStatus('idle')
     setShowFreeMode(false)
     setShowJourney(true)
@@ -1610,6 +1658,15 @@ function App() {
     if (!showFreeMode) return
     conversationEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
   }, [conversationMessages, conversationStatus, showFreeMode])
+
+  useEffect(() => {
+    if (!showFreeMode || conversationStatus !== 'idle' || conversationMicrophoneMuted || !conversationAutoListenRef.current) return
+    conversationAutoListenRef.current = false
+    const timer = window.setTimeout(() => {
+      if (!conversationMicrophoneMutedRef.current) startFreeConversationListening()
+    }, 350)
+    return () => window.clearTimeout(timer)
+  }, [conversationMicrophoneMuted, conversationStatus, showFreeMode])
 
   if (microphoneStatus !== 'granted') return (
     <div className="magic-app microphone-gate">
@@ -1736,15 +1793,21 @@ function App() {
         <section className="free-conversation-controls">
           {conversationTranscript && conversationStatus === 'listening' && <p className="live-conversation-transcript">“{conversationTranscript}”</p>}
           {conversationError && <p className="free-conversation-error" role="alert">{conversationError}</p>}
-          <button
-            type="button"
-            className={conversationStatus === 'listening' ? 'recording' : ''}
-            disabled={conversationStatus === 'thinking'}
-            onClick={conversationStatus === 'listening' ? stopFreeConversationListening : startFreeConversationListening}
-          >
-            {conversationStatus === 'listening' ? <Pause size={27} /> : conversationStatus === 'thinking' ? <Sparkles size={27} /> : <Mic size={29} />}
-          </button>
-          <div><strong>{conversationStatus === 'listening' ? 'Estou ouvindo...' : conversationStatus === 'thinking' ? 'Seu Mestre está pensando...' : conversationStatus === 'speaking' ? 'Toque para interromper e responder' : 'Toque e fale em inglês'}</strong><small>{conversationStatus === 'listening' ? 'Fale naturalmente e faça uma pequena pausa ao terminar.' : 'As respostas serão curtas para manter o ritmo da conversa.'}</small></div>
+          <div className="free-conversation-control-buttons">
+            <button
+              type="button"
+              className={`conversation-listen-button ${conversationStatus === 'listening' ? 'recording' : ''}`}
+              disabled={conversationStatus === 'thinking' || conversationStatus === 'speaking' || conversationMicrophoneMuted}
+              onClick={conversationStatus === 'listening' ? stopFreeConversationListening : startFreeConversationListening}
+              aria-label={conversationStatus === 'listening' ? 'Concluir resposta' : 'Começar a falar'}
+            >
+              {conversationStatus === 'listening' ? <Pause size={27} /> : conversationStatus === 'thinking' ? <Sparkles size={27} /> : <Mic size={29} />}
+            </button>
+            <button type="button" className={`conversation-mute-button ${conversationMicrophoneMuted ? 'muted' : ''}`} onClick={toggleFreeConversationMicrophone} aria-pressed={conversationMicrophoneMuted} aria-label={conversationMicrophoneMuted ? 'Ativar microfone' : 'Silenciar microfone'} title={conversationMicrophoneMuted ? 'Ativar microfone' : 'Silenciar microfone'}>
+              {conversationMicrophoneMuted ? <Mic size={19} /> : <MicOff size={19} />}
+            </button>
+          </div>
+          <div className="free-conversation-control-copy"><strong>{conversationMicrophoneMuted ? 'Microfone silenciado' : conversationStatus === 'listening' ? 'Estou ouvindo...' : conversationStatus === 'thinking' ? 'Seu Mestre está pensando...' : conversationStatus === 'speaking' ? 'Seu Mestre está falando...' : 'Preparando o microfone...'}</strong><small>{conversationMicrophoneMuted ? 'Ative o microfone para continuar a conversa.' : conversationStatus === 'listening' ? 'Fale naturalmente e faça uma pequena pausa ao terminar.' : conversationStatus === 'speaking' ? 'O microfone abrirá automaticamente quando ele terminar.' : 'A conversa continuará automaticamente.'}</small></div>
         </section>
       </main>
     </div>
