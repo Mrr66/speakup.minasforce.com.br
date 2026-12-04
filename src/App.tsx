@@ -1757,7 +1757,7 @@ function App() {
         <div className="magic-brand"><span><WandSparkles size={22} /></span><div>SpeakUp<small>Academia de Inglês Mágico</small></div></div>
         {!rankingNextPhase && <button className="intro-map-button" onClick={() => setShowRanking(false)}><ArrowLeft size={17} /> Voltar ao mapa</button>}
       </header>
-      <main className="ranking-main">
+      <main className={`ranking-main ${rankingNextPhase ? 'with-fixed-action' : ''}`}>
         <section className="ranking-hero">
           <div className="ranking-crown"><Crown size={34} /></div>
           <div><span>HALL DOS APRENDIZES</span><h1>{rankingNextPhase ? 'Fase concluída. Veja sua posição!' : 'Ranking da jornada'}</h1><p>Pratique todos os dias, conquiste XP e avance entre os grandes aprendizes da Academia.</p></div>
@@ -1786,7 +1786,7 @@ function App() {
           </>}
         </section>
 
-        <div className="ranking-actions">
+        <div className={`ranking-actions ${rankingNextPhase ? 'fixed-next-phase' : ''}`}>
           <button onClick={() => { setShowRanking(false); if (rankingNextPhase) startPhase(rankingNextPhase); else setShowJourney(true) }}>
             {rankingNextPhase ? <>Continuar para a fase {rankingNextPhase} <WandSparkles size={18} /></> : <>Voltar ao mapa <ArrowLeft size={18} /></>}
           </button>
