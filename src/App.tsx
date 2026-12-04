@@ -1885,6 +1885,14 @@ function App() {
     </div>
   )
 
+  const freeModeCard = <article className={`free-mode ${completedPhases >= TOTAL_PHASES ? 'unlocked' : ''}`}>
+    <div><Sparkles size={30} /></div>
+    <span>{completedPhases >= TOTAL_PHASES ? 'DESBLOQUEADO' : 'RECOMPENSA FINAL'}</span>
+    <h3>Conversação Livre</h3>
+    <p>Converse em inglês com seu Mestre, receba correções curtas e pratique situações reais.</p>
+    <button disabled={completedPhases < TOTAL_PHASES} onClick={openFreeConversation}>{completedPhases >= TOTAL_PHASES ? 'Entrar no modo livre' : <><Lock size={15}/> Complete as 33 fases</>}</button>
+  </article>
+
   if (showJourney) return (
     <div className="magic-app">
       <header className="magic-topbar">
@@ -1942,6 +1950,7 @@ function App() {
         </section>
 
         <section className="phase-map">
+          {completedPhases >= TOTAL_PHASES && freeModeCard}
           {Array.from({length: TOTAL_PHASES}, (_, index) => {
             const phase = index + 1
             const completed = phase <= completedPhases
@@ -1953,9 +1962,7 @@ function App() {
               <span className="phase-stars">{[1,2,3].map(star => <Star key={star} size={14} fill={completed ? 'currentColor' : 'none'} />)}</span>
             </button>
           })}
-          <article className={`free-mode ${completedPhases >= TOTAL_PHASES ? 'unlocked' : ''}`}>
-            <div><Sparkles size={30} /></div><span>{completedPhases >= TOTAL_PHASES ? 'DESBLOQUEADO' : 'RECOMPENSA FINAL'}</span><h3>Conversação Livre</h3><p>Converse em inglês com seu Mestre, receba correções curtas e pratique situações reais.</p><button disabled={completedPhases < TOTAL_PHASES} onClick={openFreeConversation}>{completedPhases >= TOTAL_PHASES ? 'Entrar no modo livre' : <><Lock size={15}/> Complete as 33 fases</>}</button>
-          </article>
+          {completedPhases < TOTAL_PHASES && freeModeCard}
         </section>
       </main>
     </div>
