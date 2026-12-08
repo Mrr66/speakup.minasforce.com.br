@@ -1,3 +1,5 @@
+import { isValidBrazilianPhone, normalizeBrazilianPhone } from '../utils/phone.js'
+
 const LOGIN_URL = 'https://api.notifique-me.com/api/Login/autenticar/v1'
 const NOTIFICATION_URL = 'https://api.notifique-me.com/api/Notificacao/v1'
 
@@ -52,6 +54,8 @@ async function authenticate() {
 }
 
 export async function sendWhatsAppNotification(phone, message) {
+  const normalizedPhone = normalizeBrazilianPhone(phone)
+  if (!isValidBrazilianPhone(normalizedPhone)) throw new Error('O telefone informado para o WhatsApp é inválido.')
   const token = await authenticate()
   const response = await fetch(NOTIFICATION_URL, {
     method: 'POST',
@@ -61,7 +65,7 @@ export async function sendWhatsAppNotification(phone, message) {
     },
     body: JSON.stringify({
       Msg: message,
-      Numero: Number(phone),
+      Numero: Number(normalizedPhone),
       Status: 0,
       ClienteId: process.env.NOTIFIQUE_CLIENT_ID,
     }),

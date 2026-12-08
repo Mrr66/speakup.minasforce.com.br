@@ -1731,7 +1731,7 @@ function App() {
           <form className="player-form" onSubmit={(event) => { event.preventDefault(); void (verificationStep === 'identity' ? requestVerificationCode() : verifyPhoneCode()) }}>
             {verificationStep === 'identity' ? <>
               <label>Seu nome <small>necessário apenas no primeiro acesso</small><input type="text" value={playerName} onChange={(event) => setPlayerName(event.target.value)} placeholder="Como devemos chamar você?" maxLength={80} autoComplete="name" /></label>
-              <label>Telefone com DDD<input type="tel" value={playerPhone} onChange={(event) => setPlayerPhone(event.target.value)} placeholder="(31) 99999-9999" autoComplete="tel" inputMode="tel" /></label>
+              <label>Telefone com DDD<input type="tel" value={playerPhone} onChange={(event) => setPlayerPhone(event.target.value.replace(/\D/g, '').slice(0, 13))} placeholder="31999999999" autoComplete="tel" inputMode="numeric" maxLength={13} /></label>
               <label className="study-reminder-consent"><input type="checkbox" checked={studyRemindersEnabled} onChange={(event) => setStudyRemindersEnabled(event.target.checked)} /><span><strong>Quero receber lembretes de estudo</strong><small>Se eu ficar 4 dias sem acessar, o Mestre poderá me chamar no WhatsApp para continuar praticando.</small></span></label>
               <p className="player-privacy">Enviaremos um código de confirmação pelo WhatsApp. Seu número será usado para identificar e recuperar seu progresso e, somente com a opção acima marcada, enviar lembretes de estudo.</p>
               {playerError && <p className="player-error" role="alert">{playerError}</p>}

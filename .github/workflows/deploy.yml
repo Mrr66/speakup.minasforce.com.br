@@ -41,6 +41,7 @@ jobs:
           node --check server/services/notifiqueMe.js
           node --check server/services/inactivityReminder.js
           node --check server/services/groqConversation.js
+          node --check server/utils/phone.js
 
       - name: Montar pacote de implantação
         run: tar -czf "deploy-${GITHUB_SHA}.tar.gz" dist server package.json package-lock.json ecosystem.config.cjs

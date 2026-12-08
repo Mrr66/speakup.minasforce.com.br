@@ -10,6 +10,7 @@ import { PhoneVerification } from './models/PhoneVerification.js'
 import { startInactivityReminderScheduler } from './services/inactivityReminder.js'
 import { createConversationTurn } from './services/groqConversation.js'
 import { sendWhatsAppNotification } from './services/notifiqueMe.js'
+import { isValidBrazilianPhone, normalizeBrazilianPhone } from './utils/phone.js'
 
 dotenv.config()
 
@@ -34,11 +35,6 @@ app.use('/api', rateLimit({ windowMs: 15 * 60 * 1000, limit: 200, standardHeader
 const authLimiter = rateLimit({ windowMs: 10 * 60 * 1000, limit: 20, standardHeaders: 'draft-7', legacyHeaders: false })
 const verificationLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 5, standardHeaders: 'draft-7', legacyHeaders: false })
 const conversationLimiter = rateLimit({ windowMs: 10 * 60 * 1000, limit: 40, standardHeaders: 'draft-7', legacyHeaders: false })
-const normalizePhone = (value = '') => {
-  let phone = String(value).replace(/\D/g, '').replace(/^0+/, '')
-  if (phone.length === 10 || phone.length === 11) phone = `55${phone}`
-  return phone
-}
 const hashToken = (token) => crypto.createHash('sha256').update(token).digest('hex')
 const hashVerificationCode = (phone, code) => crypto.createHmac('sha256', process.env.OTP_HASH_SECRET || process.env.NOTIFIQUE_SECRET_KEY).update(`${phone}:${code}`).digest('hex')
 const createSession = () => {
@@ -101,8 +97,8 @@ app.get('/api/health', (_req, res) => res.json({ ok: true, database: mongoose.co
 
 app.post('/api/auth/request-code', verificationLimiter, async (req, res, next) => {
   try {
-    const phone = normalizePhone(req.body.phone)
-    if (phone.length < 12 || phone.length > 13) return res.status(400).json({ error: 'Informe um telefone válido com DDD.' })
+    const phone = normalizeBrazilianPhone(req.body.phone)
+    if (!isValidBrazilianPhone(phone)) return res.status(400).json({ error: 'Informe um telefone válido com DDD.' })
     const existing = await PhoneVerification.findOne({ phone })
     if (existing?.lastSentAt && Date.now() - existing.lastSentAt.getTime() < 60_000) {
       return res.status(429).json({ error: 'Aguarde um minuto antes de solicitar outro código.' })
@@ -128,10 +124,10 @@ app.post('/api/auth/request-code', verificationLimiter, async (req, res, next) =
 
 app.post('/api/auth/verify-code', authLimiter, async (req, res, next) => {
   try {
-    const phone = normalizePhone(req.body.phone)
+    const phone = normalizeBrazilianPhone(req.body.phone)
     const code = String(req.body.code || '').replace(/\D/g, '')
     const name = String(req.body.name || '').trim().slice(0, 80)
-    if (phone.length < 12 || phone.length > 13 || code.length !== 6) return res.status(400).json({ error: 'Telefone ou código inválido.' })
+    if (!isValidBrazilianPhone(phone) || code.length !== 6) return res.status(400).json({ error: 'Telefone ou código inválido.' })
     const verification = await PhoneVerification.findOne({ phone })
     if (!verification || verification.expiresAt.getTime() < Date.now()) return res.status(400).json({ error: 'O código expirou. Solicite um novo código.' })
 
